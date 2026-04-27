@@ -4,28 +4,35 @@ ARG COMPONENT=admin
 ARG GOOS=linux
 ARG GOARCH=amd64
 
-# Install software
 RUN apt-get update -y -q && \
+    apt-get install -y -q --no-install-recommends ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-# Install/Setup osctrl
 RUN useradd -ms /usr/sbin/nologin osctrl-${COMPONENT}
-RUN mkdir -p /opt/osctrl/bin && \
-    mkdir -p /opt/osctrl/config && \
-    mkdir -p /opt/osctrl/script && \
-    mkdir -p /opt/osctrl/tmpl_admin/components && \
-    mkdir -p /opt/osctrl/static && \
-    mkdir -p /opt/osctrl/data && \
-    chown osctrl-${COMPONENT}:osctrl-${COMPONENT} -R /opt/osctrl
-COPY osctrl-${COMPONENT}-${GOOS}-${GOARCH}.bin /opt/osctrl/bin/osctrl-${COMPONENT}
-RUN chmod 755 /opt/osctrl/bin/osctrl-${COMPONENT}
+RUN mkdir -p /opt/osctrl/bin \
+    /opt/osctrl/config \
+    /opt/osctrl/tmpl_admin/components \
+    /opt/osctrl/static/css \
+    /opt/osctrl/static/js \
+    /opt/osctrl/static/fonts \
+    /opt/osctrl/static/img \
+    /opt/osctrl/data \
+    /opt/osctrl/carved_files && \
+    chown -R osctrl-${COMPONENT}:osctrl-${COMPONENT} /opt/osctrl
 
-### Copy osctrl-admin web templates ###
+COPY osctrl-${COMPONENT}-${GOOS}-${GOARCH} /opt/osctrl/bin/osctrl-${COMPONENT}
+RUN chmod 0755 /opt/osctrl/bin/osctrl-${COMPONENT}
+
+# GoReleaser extra_files are flattened in the docker build context.
+COPY *.html /opt/osctrl/tmpl_admin/
+COPY page-*.html /opt/osctrl/tmpl_admin/components/
+COPY *.css /opt/osctrl/static/css/
+COPY *.js /opt/osctrl/static/js/
+COPY *.eot *.ttf *.woff *.woff2 /opt/osctrl/static/fonts/
+COPY *.png *.svg /opt/osctrl/static/img/
+COPY *.json /opt/osctrl/data/
+
 USER osctrl-${COMPONENT}
-COPY cmd/admin/templates/ /opt/osctrl/tmpl_admin
-COPY cmd/admin/static/ /opt/osctrl/static
-COPY deploy/osquery/data/*.json /opt/osctrl/data/
-
 WORKDIR /opt/osctrl
 EXPOSE 9001/tcp
 CMD ["/opt/osctrl/bin/osctrl-admin"]

@@ -126,48 +126,59 @@ dockers:
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-tls:latest"
     dockerfile: deploy/cicd/docker/Dockerfile-osctrl-tls
     use: buildx
+    skip_push: false
     build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--platform=linux/arm64"
+      - "--platform={{ if .IsSnapshot }}linux/amd64{{ else }}linux/amd64,linux/arm64{{ end }}"
     extra_files:
-      - osctrl-tls-linux-amd64
-      - osctrl-tls-linux-arm64
+      - dist/osctrl-tls-linux-amd64
+      - dist/osctrl-tls-linux-arm64
 
   - image_templates:
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-admin:{{ .Version }}"
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-admin:latest"
     dockerfile: deploy/cicd/docker/Dockerfile-osctrl-admin
     use: buildx
+    skip_push: false
     build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--platform=linux/arm64"
+      - "--platform={{ if .IsSnapshot }}linux/amd64{{ else }}linux/amd64,linux/arm64{{ end }}"
     extra_files:
-      - osctrl-admin-linux-amd64
-      - osctrl-admin-linux-arm64
+      - dist/osctrl-admin-linux-amd64
+      - dist/osctrl-admin-linux-arm64
+      - cmd/admin/templates
+      - cmd/admin/static
+      - deploy/osquery/data
 
   - image_templates:
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-api:{{ .Version }}"
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-api:latest"
     dockerfile: deploy/cicd/docker/Dockerfile-osctrl-api
     use: buildx
+    skip_push: false
     build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--platform=linux/arm64"
+      - "--platform={{ if .IsSnapshot }}linux/amd64{{ else }}linux/amd64,linux/arm64{{ end }}"
     extra_files:
-      - osctrl-api-linux-amd64
-      - osctrl-api-linux-arm64
+      - dist/osctrl-api-linux-amd64
+      - dist/osctrl-api-linux-arm64
 
   - image_templates:
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-cli:{{ .Version }}"
       - "{{ .Env.DOCKER_HUB_ORG }}/osctrl-cli:latest"
     dockerfile: deploy/cicd/docker/Dockerfile-osctrl-cli
     use: buildx
+    skip_push: false
     build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--platform=linux/arm64"
+      - "--platform={{ if .IsSnapshot }}linux/amd64{{ else }}linux/amd64,linux/arm64{{ end }}"
     extra_files:
-      - osctrl-cli-linux-amd64
-      - osctrl-cli-linux-arm64
+      - dist/osctrl-cli-linux-amd64
+      - dist/osctrl-cli-linux-arm64
+
+docker_signs:
+  - artifacts: all
+    cmd: cosign
+    args:
+      - sign
+      - "${artifact}@${digest}"
+      - --yes
 
 nfpms:
   - id: osctrl-tls

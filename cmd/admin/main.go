@@ -112,11 +112,15 @@ var (
 	samlData       samlThings
 )
 
+// OIDC runtime, populated when service.auth == oidc.
+var oidcRT *oidcRuntime
+
 // Valid values for auth in configuration
 var validAuth = map[string]bool{
 	config.AuthDB:   true,
 	config.AuthSAML: true,
 	config.AuthJSON: true,
+	config.AuthOIDC: true,
 }
 
 // Valid values for carver in configuration
@@ -160,6 +164,7 @@ func init() {
 		Osquery: &config.YAMLConfigurationOsquery{},
 		Osctrld: &config.YAMLConfigurationOsctrld{},
 		SAML:    &config.YAMLConfigurationSAML{},
+		OIDC:    &config.YAMLConfigurationOIDC{},
 		JWT:     &config.YAMLConfigurationJWT{},
 		TLS:     &config.YAMLConfigurationTLS{},
 		Logger: &config.YAMLConfigurationLogger{
@@ -182,6 +187,22 @@ func init() {
 	}
 	// Initialize CLI flags using the config package
 	flags = config.InitAdminFlags(flagParams)
+}
+
+// Retrieve latest release information and compare
+func checkLatestRelease() {
+	log.Info().Msg("Checking for the latest release...")
+	latest, err := version.RetrieveVersionData(version.VersionDataURL)
+	if err != nil {
+		log.Err(err).Msg("Error retrieving latest release information")
+		return
+	}
+	if version.CheckSuggestedRelease(latest.SuggestedRelease) {
+		log.Info().Msgf("%s (%s) is up to date with the suggested release (%s), latest %s", serviceName, buildVersion, latest.SuggestedRelease, latest.LatestRelease)
+	} else {
+		log.Info().Msgf("Please upgrade %s to at least %s. Latest version available: %s (current: %s)", serviceName, latest.SuggestedRelease, latest.LatestRelease, buildVersion)
+		log.Info().Msgf("Release notes: %s", latest.MoreInformation)
+	}
 }
 
 // Go go!
@@ -258,6 +279,16 @@ func osctrlAdminService() {
 		})
 		if err != nil {
 			log.Fatal().Msgf("Can not initialize SAML Middleware %s", err)
+		}
+	}
+	// Discover and initialize the OIDC provider when configured.
+	if flagParams.Service.Auth == config.AuthOIDC {
+		log.Debug().Msg("OIDC enabled for authentication")
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		oidcRT, err = initOIDC(ctx, *flagParams.OIDC)
+		cancel()
+		if err != nil {
+			log.Fatal().Msgf("Can not initialize OIDC: %s", err)
 		}
 	}
 	// FIXME Redis cache - Ticker to cleanup sessions
@@ -355,7 +386,7 @@ func osctrlAdminService() {
 	adminMux := http.NewServeMux()
 	// ///////////////////////// UNAUTHENTICATED CONTENT
 	// Admin: login only if local auth is enabled
-	if flagParams.Service.Auth != config.AuthNone && flagParams.Service.Auth != config.AuthSAML {
+	if flagParams.Service.Auth != config.AuthNone && flagParams.Service.Auth != config.AuthSAML && flagParams.Service.Auth != config.AuthOIDC {
 		// login
 		adminMux.HandleFunc("GET "+loginPath, handlersAdmin.LoginHandler)
 		adminMux.HandleFunc("POST "+loginPath, handlersAdmin.LoginPOSTHandler)
@@ -592,6 +623,14 @@ func osctrlAdminService() {
 			http.Redirect(w, r, samlConfig.LogoutURL, http.StatusFound)
 		})
 	}
+	// OIDC routes
+	if flagParams.Service.Auth == config.AuthOIDC {
+		adminMux.HandleFunc("GET "+loginPath, oidcLoginHandler)
+		adminMux.HandleFunc("GET "+oidcCallbackPath, oidcCallbackHandler)
+		adminMux.HandleFunc("GET "+logoutPath, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, loginPath, http.StatusFound)
+		})
+	}
 	// Launch HTTP server for admin
 	serviceListener := flagParams.Service.Listener + ":" + strconv.Itoa(flagParams.Service.Port)
 	if flagParams.TLS.Termination {
@@ -758,6 +797,8 @@ func main() {
 			}
 			// Initialize service logger
 			initializeLoggers(*flagParams.Service)
+			// Analyze version and compare with the latest release, runs in a separate goroutine to not delay the service startup
+			go checkLatestRelease()
 			// Service starts!
 			osctrlAdminService()
 			return nil
